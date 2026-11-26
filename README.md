@@ -1,8 +1,15 @@
 # Project Harbor
 
-FREQUENCY Systems is software that turns the work an operation already does into checked records. A crane moves cargo, a forklift stores a pallet, a truck refuels a machine. Each of those actions usually becomes a reading copied onto a sheet, a tally retyped later, or a radio call to whoever keeps the record. The software takes the observation from the work itself, checks it, calculates the result and keeps it with its source and history.
+FREQUENCY Systems modernizes and optimizes legacy operational data. It takes observations from the work itself, checks them, calculates the results, preserves corrections and prepares the records for review. A crane moving cargo, a forklift storing a pallet or a truck refueling a machine often turns into a reading copied onto a sheet, a tally retyped later or a radio call to whoever keeps the record. The software removes those routine steps, and it keeps each result with its source and history.
 
 Project Harbor is the first demonstration. It's a harbor simulated in Unreal Engine 5.8 where four kinds of work run at the same time, and the software records all of them. Everything in it is a simulation. None of it is a field deployment.
+
+| Area | Legacy record | Manual step removed | What the demonstration provides |
+| --- | --- | --- | --- |
+| Six-phase survey | Draft-survey sheets, ballast notes and load tallies | Draft readings copied onto a sheet by hand, and load counts relayed by radio or hand signal | Station and phase observations with their source and time. Cargo is calculated from the drafts and reconciled against the confirmed crane transfers. The calculation uses the mean water level, a configured freshwater density of 1,000 kg/m³ and the recorded ballast. Wave height is stored separately and isn't counted as cargo. |
+| Supply hub | Receiving and location sheets, inventory counts and delivery logs | Recounting, re-entering locations and radio calls asking where a pallet went | Pallet moves by the eight hub forklifts, two per gate, counted once the forks clear. On-hand and cumulative counts are kept apart, and each forklift's record reconciles with the hub's totals. |
+| Loading bays | Trailer load sheets and pallet-weight calculations | Tallying at the door and working out weights by hand | Each confirmed handoff of the first three pallets into a trailer, with the pallet's simulated weight, the running total and the average. |
+| Service trucks | Fuel tickets, equipment-service logs and dispatch requests | A radio dispatch call and a ticket written up later | Simulated work makes a job due. The record names the truck, the machine and the job's state, and it keeps the history. The software records the simulation and doesn't control real machinery. |
 
 ## Watch it
 
@@ -35,9 +42,14 @@ Pallets arrive on receiving rows outside four gates. Eight forklifts, two per ga
 
 ### 3. Loading bays and weights
 
-Four trailers each take three pallets, starting at the far end inside the trailer and working back toward the doors. A pallet that has just been set down reads as placed, with the forklift still clearing. It counts once the forklift is clear. The trailer shows 0 of 3 through 3 of 3, and then its doors close. Three pallets is this demonstration's load, not a full trailer.
+The scenario is an outbound trailer that leaves sealed with eight to twelve pallets. The recording shows the first three pallets going into each of four trailers, starting at the far end inside the trailer and working back toward the doors. A pallet that has just been set down reads as placed, with the forklift still clearing. It counts once the forklift is clear. Each trailer's count goes from 0 of 3 to 3 of 3 for those first three pallets, and then the demonstration closes its doors. Three pallets is what this recording loads, not a full trailer.
 
 In the second run, the forklift reads each pallet's simulated weight when the forks clear it. Trailer two carried survey cases at 138 kg per pallet. After the third pallet, the card locked in 3 pallets, 414 kg and an average of 138 kg, and the software held the same figures for all four trailers. These are simulated masses, not scale weights.
+
+Some parts of the loading workflow are development goals the recording doesn't demonstrate:
+- matching pallets to products or work orders
+- gate check-in, seal checks and departure
+- using the average of the first two confirmed loads as a reference and checking later loads against it, with a target of 99% accuracy
 
 - Unreal: `FreqForkliftHandoff` handles the trailer positions, the placed-then-confirmed handoff and the weights. `FreqHarborScanner` writes the bay's weight line on the card.
 - Software: `survey-runs.ts` and `lidar-page.ts` store and show each trailer's pallets, total and average.
@@ -69,7 +81,7 @@ The dispatch rules run inside the simulation. The software records them, and it 
 - It doesn't recognize products, SKUs or work orders.
 - It doesn't handle gate check-in, seal checks or departures.
 - It claims no measured savings in time, labor, fuel or cost.
-- It hasn't met an accuracy target against an independent reference. That work is still in development.
+- It doesn't yet have the first-two-load reference, and it hasn't reached the 99% accuracy target against an independent reference. That work is still in development.
 
 ## Run the software
 
@@ -81,7 +93,15 @@ npm ci
 npm test
 ```
 
-`npm test` compiles the TypeScript and runs 60 tests in six suites: application, survey runs, survey totals, survey query performance, harbor and the LiDAR page. Several tests start the real server on a free port with a temporary database. To run the service yourself, use `npm start`. It listens on `http://127.0.0.1:9630` and stores data in `var/frequency.sqlite`. Set `FREQ_PORT` or `FREQ_DB_PATH` to change either one.
+`npm test` compiles the TypeScript and runs 60 tests in six suites: application, survey runs, survey totals, survey query performance, harbor and the LiDAR page. Several tests start the real server on a free port with a temporary database.
+
+To run the service yourself, give it its own port and database:
+
+```bash
+FREQ_PORT=19630 FREQ_DB_PATH=./var/portfolio.sqlite npm start
+```
+
+It then listens on `http://127.0.0.1:19630`, and `http://127.0.0.1:19630/health` should answer with `"status":"ok"`. Without those two settings, the service uses its source defaults: port 9630 and `var/frequency.sqlite`. A machine that already runs the working FREQUENCY service may have port 9630 in use, so keep this copy on its own port and database. The service only accepts requests from the same machine.
 
 ## What's in this repository
 
