@@ -1,0 +1,13 @@
+{
+  "name": "@frequency/draft-survey",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.23.0" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --experimental-sqlite dist/server.js",
+    "test": "npm run build && node --experimental-sqlite --test tests/*.test.mjs"
+  },
+  "devDependencies": { "@types/node": "22.19.19", "typescript": "5.9.3" }
+}
