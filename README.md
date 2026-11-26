@@ -1,15 +1,15 @@
 # Project Harbor
 
-FREQUENCY Systems modernizes and optimizes legacy operational data. It takes observations from the work itself, checks them, calculates the results, preserves corrections and prepares the records for review. A crane moving cargo, a forklift storing a pallet or a truck refueling a machine often turns into a reading copied onto a sheet, a tally retyped later or a radio call to whoever keeps the record. The software removes those routine steps, and it keeps each result with its source and history.
+FREQUENCY Systems is software that modernizes and optimizes legacy operational data. Most operations already keep the records they need: draft sheets, receiving and location sheets, trailer load sheets, fuel tickets and service logs. What makes those records slow is the work around them. Someone reads a value and copies it onto a sheet, relays a count by radio, retypes it later, recounts stock when nobody is sure where it went, and works out totals by hand. FREQUENCY Systems removes those steps. It records each event where the work happens, calculates the result from it, checks related counts and totals against each other, and keeps a correction as a new revision beside the earlier record.
 
-Project Harbor is the first demonstration. It's a harbor simulated in Unreal Engine 5.8 where four kinds of work run at the same time, and the software records all of them. Everything in it is a simulation. None of it is a field deployment.
+Project Harbor demonstrates that software. It's a harbor simulated in Unreal Engine 5.8 where four kinds of work run at the same time, and the software records all of them. Everything in it is a simulation. None of it is a field deployment, nothing here reads scanned paper or connects to an ERP system, and no time or cost savings have been measured.
 
-| Area | Legacy record | Manual step removed | What the demonstration provides |
-| --- | --- | --- | --- |
-| Six-phase survey | Draft-survey sheets, ballast notes and load tallies | Draft readings copied onto a sheet by hand, and load counts relayed by radio or hand signal | Station and phase observations with their source and time. Cargo is calculated from the drafts and reconciled against the confirmed crane transfers. The calculation uses the mean water level, a configured freshwater density of 1,000 kg/m³ and the recorded ballast. Wave height is stored separately and isn't counted as cargo. |
-| Supply hub | Receiving and location sheets, inventory counts and delivery logs | Recounting, re-entering locations and radio calls asking where a pallet went | Pallet moves by the eight hub forklifts, two per gate, counted once the forks clear. On-hand and cumulative counts are kept apart, and each forklift's record reconciles with the hub's totals. |
-| Loading bays | Trailer load sheets and pallet-weight calculations | Tallying at the door and working out weights by hand | Each confirmed handoff of the first three pallets into a trailer, with the pallet's simulated weight, the running total and the average. |
-| Service trucks | Fuel tickets, equipment-service logs and dispatch requests | A radio dispatch call and a ticket written up later | Simulated work makes a job due. The record names the truck, the machine and the job's state, and it keeps the history. The software records the simulation and doesn't control real machinery. |
+| Area | Legacy record | Data captured | Check or calculation | Resulting record | Manual step removed |
+| --- | --- | --- | --- | --- | --- |
+| Six-phase survey | Draft sheets, ballast notes and cargo tallies relayed by radio | Six hull-station drafts on the empty and loaded barge, the water reference, the configured water density and the recorded ballast | Displacement from the hull geometry, minus the ballast change, reconciled against the crane transfers confirmed in the same run | A survey record with every phase, station and transfer, and the calculated cargo beside the confirmed cargo | Reading draft marks onto a sheet, relaying load counts and doing the tonnage arithmetic by hand |
+| Supply hub | Receiving and location sheets, recounts and delivery logs | Each pallet move by one of eight forklifts, counted when the forks release it on its stand, with the forklift's cargo, counts and status | Pallets on hand kept apart from cumulative deliveries; the eight forklift records must add up to the hub's totals | One record per forklift plus the hub's totals | Recounting stock, re-entering locations and radio calls asking where a pallet went |
+| Loading bays | Door tallies, trailer load sheets and hand weight calculations | Each pallet's simulated weight when the forks clear it, with its trailer | Running total and average per trailer, rejected if they don't match the pallet weights; loading confirmed separately once the forklift clears the trailer | One record per trailer with every pallet weight, the total and the average | Tallying at the door and working out weights by hand |
+| Service trucks | Fuel tickets, service logs and radio dispatch requests | Completed work that makes a machine due, the dispatch assignment and the job's progress | Dispatch rules pick the truck; the record follows the job's state through the stop | One record per truck naming the truck, the target machine and the job's state, with its history | A radio dispatch call and a ticket written up after the job |
 
 ## Watch it
 
@@ -22,29 +22,62 @@ Project Harbor is the first demonstration. It's a harbor simulated in Unreal Eng
 
 The full demonstration and clips 1, 2 and 4 come from one recorded run, `survey-20261115T212747-3BEE8463`. Clip 3 comes from a second run, `survey-20261119T063305-10D09934`, recorded after pallet weights were added. The figures below keep the two runs apart.
 
+## How the software works
+
+The same path carries all four areas, from the moment something happens in the harbor to the record in the database.
+
+1. A C++ component in Unreal observes an event: a survey phase, a draft reading, a crane transfer, a forklift's handoff or a service job.
+2. `FreqDraftSurveyOutbox` writes the event to disk before sending it, so a crash or a stopped service doesn't lose it.
+3. `FreqDraftSurveyClient` sends it as HTTP/JSON to the TypeScript and Node.js service on the same machine, one record at a time. The send counts as delivered only after the service's receipt confirms it stored the record. A rejected record holds the queue until it's resolved, so nothing is skipped.
+4. The service rejects input it can't trust: unknown fields, missing or wrong units, impossible timestamps, conflicting repeats, totals that don't match their parts, and simulated data that isn't labeled as simulated. A resent event that matches the stored one comes back as a duplicate instead of becoming a second entry.
+5. The service saves the record in SQLite. A corrected report becomes a new revision, and the earlier report stays.
+6. It calculates same-run totals and reconciles them, so the survey, the hub, the bays and the trucks all read from the same records. Read-only pages (`/lidar` and `/harbor`) show the latest readings and label stale or disconnected data as such.
+
+`software/API.md` documents every route.
+
 ## The four areas
 
 ### 1. Six-phase barge draft survey
 
-A drone reads the empty receiving barge at six hull stations: bow, middle and stern on both sides. The survey then moves through ballast adjustment and crane position. During cargo load, the crane makes twelve transfers, and each one counts only after its cargo settles in the receiving hold. After trim correction, the drone reads the same six stations on the loaded hull.
+**Legacy record.** A draft survey works out how much cargo went onto a barge from how much deeper the hull sits. Done the old way, someone reads the draft marks by eye, writes them on a draft sheet, notes the ballast separately, and a stevedore relays load counts by radio or hand signal between the crane, the barge and whoever keeps the record. The tonnage is then worked out by hand.
 
-The software turns those drafts into displacement using the hull's geometry and a water density. It subtracts any ballast change and other non-cargo weight, then compares the result with the transfers the crane confirmed. In the recorded run, the survey calculated 224.439 t from the drafts against 224.438 t of confirmed cargo. Mean draft went from 0.762 m to 1.012 m, displacement from 689.16 t to 913.60 t, and the ballast change was 0 t. The water density is a configured freshwater value of 1,000 kg/m³, not a sensor reading. Wave height is stored apart from draft.
+**What changed.** A drone reads the empty receiving barge at six hull stations: bow, middle and stern on both sides. The survey then moves through ballast adjustment and crane position. During cargo load, the crane makes twelve transfers, and each one counts only after its cargo settles in the receiving hold. After trim correction, the drone reads the same six stations on the loaded hull. Every reading and transfer goes into the record with its time and source.
+
+**How it's calculated.** The software turns the drafts into displacement using the hull's geometry and a water density, subtracts any ballast change and other non-cargo weight, and compares the cargo change with the transfers the crane confirmed in the same run. Water and ballast matter because the same draft means more tonnes in denser water, waves move the reading, and pumped ballast sinks the hull without adding cargo. So the calculation uses the mean water level, a configured freshwater density of 1,000 kg/m³ (a set value, not a sensor reading) and the recorded ballast, and wave height is stored apart from draft.
+
+**Resulting record.** One survey record holds every phase, station reading and transfer step, the calculated cargo and the confirmed cargo side by side. In the recorded run, the survey calculated 224.439 t from the drafts against 224.438 t of confirmed cargo, over 12 of 12 transfers. Mean draft went from 0.762 m to 1.012 m, displacement from 689.16 t to 913.60 t, and the ballast change was 0 t.
+
+**Why it's more efficient.** Nobody copies draft readings onto a sheet, relays a load count or does the tonnage arithmetic. The cargo figure is calculated from the recorded readings and checked against the recorded transfers, so a disagreement shows up in the record instead of in a later recount.
 
 - Unreal: `FreqVesselSurveyComponent` runs the six phases and reads the stations. `FreqVesselHydrostatics` computes displacement from the hull mesh. `FreqVesselBallastModel` handles the ballast tanks, and `FreqVesselWaterQuery` handles the water reference. `FreqHarborScriptedTransferComponent` and `FreqSC1LoadLogic` run the crane's transfers and decide when a load is full and confirmed.
 - Software: `survey-runs.ts` stores the phases, stations and transfer steps. `survey-totals.ts` calculates the same-run totals, and `domain.ts` holds the survey calculation and input checks.
 
 ### 2. Supply hub
 
-Pallets arrive on receiving rows outside four gates. Eight forklifts, two per gate, carry them to 24 stands inside the hub. A pallet counts as stored only after the forks release it and it rests on its stand. Pallets aren't counted while they're being carried. The hub keeps two numbers apart: pallets resting on the stands now, and deliveries confirmed so far. Each forklift has its own record, and the eight records add up to the hub's totals. At one moment in the recorded run, both the records and the drone's card read 50 deliveries and 7 pallets resting.
+**Legacy record.** Incoming material becomes inventory on receiving and location sheets and in delivery logs. Keeping them right takes counting rounds, re-entering locations and radio calls asking where a pallet went.
+
+**What changed.** Pallets arrive on receiving rows outside four gates. Eight forklifts, two per gate, carry them to 24 stands inside the hub. A pallet counts as stored only after the forks release it and it rests on its stand. Pallets aren't counted while they're being carried.
+
+**How it's checked.** The hub keeps two numbers apart: pallets resting on the stands now, and deliveries confirmed so far. Each forklift has its own record with its ID and gate (for example W2, through the west gate), its cargo, progress, both counts and current status, and the eight records must add up to the hub's totals.
+
+**Resulting record.** One record per forklift and the hub's totals. At one moment in the recorded run, both the records and the drone's card read 50 deliveries and 7 pallets resting.
+
+**Why it's more efficient.** Stock on hand and each pallet's handling come from the record as the work happens, so nobody recounts the hub or radios to find a pallet, and a mismatch between a forklift and the hub total is visible right away.
 
 - Unreal: `FreqForkliftHandoff` composes each forklift's record (`ComposeHubRecord`) from its identity, cargo, both counts and current status. `FrequencyHarborSiteFleetAssignments.cpp` assigns the hub work. `FreqHarborSectionDroneComponent` and `FreqHarborScanner` drive the drone and its on-screen card.
 - Software: `survey-run-contract.ts` defines the supporting-vehicle records, and `lidar-page.ts` shows them beside the survey.
 
 ### 3. Loading bays and weights
 
-The scenario is an outbound trailer that leaves sealed with eight to twelve pallets. The recording shows the first three pallets going into each of four trailers, starting at the far end inside the trailer and working back toward the doors. A pallet that has just been set down reads as placed, with the forklift still clearing. It counts once the forklift is clear. Each trailer's count goes from 0 of 3 to 3 of 3 for those first three pallets, and then the demonstration closes its doors. Three pallets is what this recording loads, not a full trailer.
+**Legacy record.** Loading an outbound trailer usually means a tally at the door, a trailer load sheet and pallet weights worked out by hand.
 
-In the second run, the forklift reads each pallet's simulated weight when the forks clear it. Trailer two carried survey cases at 138 kg per pallet. After the third pallet, the card locked in 3 pallets, 414 kg and an average of 138 kg, and the software held the same figures for all four trailers. These are simulated masses, not scale weights.
+**What changed.** The scenario is an outbound trailer that leaves sealed with eight to twelve pallets. The recording shows the first three pallets going into each of four trailers, starting at the far end inside the trailer and working back toward the doors. The forklift reads each pallet's simulated weight when the forks clear it, and that weight is recorded against its trailer.
+
+**How it's calculated and checked.** The software keeps each trailer's pallet weights in order with a running total and average, and it rejects a stated total or average that doesn't match the weights. The weight event and the loaded count are separate. A pallet that has just been set down reads as placed while the forklift is still clearing, and it counts as loaded once the forklift is clear of the trailer. Each trailer's count goes from 0 of 3 to 3 of 3 for those first three pallets, and then the demonstration closes its doors. Three pallets is what this recording loads, not a full trailer.
+
+**Resulting record.** One record per trailer with every pallet weight, the total and the average. In the second run, trailer two carried survey cases at 138 kg per pallet. Its three pallets weighed 138, 138 and 138 kg, and after the third the card locked in 3 pallets, 414 kg and an average of 138 kg. The software held the same per-trailer figures for all four trailers. These are simulated masses, not scale weights.
+
+**Why it's more efficient.** The operator has the weight, the running total and the average before backing down the ramp. Nobody tallies at the door or works the weights out by hand, and a total that doesn't match its pallets can't be stored.
 
 Some parts of the loading workflow are development goals the recording doesn't demonstrate:
 - matching pallets to products or work orders
@@ -56,27 +89,23 @@ Some parts of the loading workflow are development goals the recording doesn't d
 
 ### 4. Service trucks
 
-Completed work makes a machine due for service. Two fuel trucks cover the diesel vehicles, and a maintenance truck services the forklifts at a service pad. A due forklift finishes its current trip before driving over. The record shows which truck, which machine and the job's state, including "hose connected" while fuel flows. The hose is stowed before the truck moves on. A forklift's delivery counts stay where they were through its service stop.
+**Legacy record.** Fueling and maintenance usually run on fuel tickets, service logs, radio dispatch requests and a ticket somebody writes up after the job.
 
-The dispatch rules run inside the simulation. The software records them, and it sends no commands to machinery.
+**What changed.** Completed work makes a machine due for service, and dispatch rules assign a truck. Two fuel trucks cover the diesel vehicles. Forklift maintenance is separate: a maintenance truck services the forklifts at a service pad, and a due forklift finishes its current trip before driving over. A forklift's delivery counts stay where they were through its service stop.
+
+**How it's recorded.** The record follows the job as it happens. It names the truck, the target machine and the job's state, including "hose connected" while fuel flows. The hose is stowed before the truck moves on, and the history stays in the record after the stop.
+
+**Resulting record.** One record per truck with its current job, its target and any reason it's waiting, plus the job history.
+
+**Why it's more efficient.** The work itself calls the truck, so nobody radios for one, and the job is in the record while it happens instead of on a ticket written up later. The dispatch rules run inside the simulation. The software records them and sends no commands to machinery.
 
 - Unreal: `FrequencyHarborSiteFleetAssignments.cpp` decides when a machine is due and assigns trucks. It also handles the fuel lines. `FreqServiceTruckRoute` plans the trucks' routes. The service tests are `FreqServiceDutyTests.cpp` and `FreqServiceRunTests.cpp`.
 - Software: the same supporting-vehicle records as the hub, with each vehicle's job, target and any reason it's waiting.
 
-## How a record gets from the harbor to the software
-
-1. A component in Unreal observes something: a survey phase, a transfer step or a forklift's handoff.
-2. `FreqDraftSurveyOutbox` writes the observation to disk before sending it, so a crash or a stopped service doesn't lose it.
-3. `FreqDraftSurveyClient` sends it over HTTP to the service on the same machine, one record at a time. The send counts as delivered only after the service confirms it stored the record. A rejected record holds the queue until it's resolved.
-4. The service rejects input it can't trust: unknown fields, missing units, impossible timestamps, conflicting repeats, or simulated data that isn't labeled as simulated.
-5. It saves the record in SQLite. Corrections create new revisions, and earlier reports stay.
-6. It calculates same-run totals and serves read-only pages (`/lidar` and `/harbor`) that show the latest readings and label stale or disconnected data as such.
-
-`software/API.md` documents every route.
-
 ## What it doesn't do
 
 - The weights and tonnages are simulated values, not certified survey or scale figures.
+- It doesn't read scanned paper records or connect to an ERP system.
 - It doesn't control a real crane, forklift or truck.
 - It doesn't recognize products, SKUs or work orders.
 - It doesn't handle gate check-in, seal checks or departures.
